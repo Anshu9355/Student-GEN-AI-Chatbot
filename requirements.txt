@@ -1,0 +1,21 @@
+
+# LangChain Core
+langchain
+langchain-core
+langchain-text-splitters
+langchain-community
+# Google Gemini
+langchain-google-genai
+
+# Vector Database
+chromadb
+langchain-chroma
+
+# Frontend
+streamlit
+
+# Environment Variables
+python-dotenv
+
+# PDF Document Loading
+pypdf
