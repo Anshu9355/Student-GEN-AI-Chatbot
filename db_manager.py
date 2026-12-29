@@ -2,113 +2,106 @@
 import os
 from pathlib import Path
 
+import streamlit as st
 from dotenv import load_dotenv
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_chroma import Chroma
 
 
-# Project configuration
 BASE_DIR = Path(__file__).resolve().parent
-
 load_dotenv(BASE_DIR / ".env", override=True)
 
-GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-
 CHROMA_DB_DIR = BASE_DIR / "chroma_db"
-
 COLLECTION_NAME = "student_policy"
 
 
-# Create Gemini embedding model
-def get_embeddings():
+def get_api_key():
+    try:
+        key = st.secrets.get("GOOGLE_API_KEY")
+        if key:
+            return key
+    except Exception:
+        pass
 
-    if not GOOGLE_API_KEY:
+    return os.getenv("GOOGLE_API_KEY")
+
+
+def get_embeddings():
+    api_key = get_api_key()
+
+    if not api_key:
         raise ValueError("GOOGLE_API_KEY is missing!")
 
-    embeddings = GoogleGenerativeAIEmbeddings(
+    return GoogleGenerativeAIEmbeddings(
         model="models/gemini-embedding-001",
-        google_api_key=GOOGLE_API_KEY
+        google_api_key=api_key
     )
 
-    return embeddings
 
-
-# Create and store vectors in ChromaDB
 def create_vector_store(chunks):
-
     if not chunks:
         raise ValueError("No document chunks received!")
 
-    embeddings = get_embeddings()
+    CHROMA_DB_DIR.mkdir(parents=True, exist_ok=True)
 
     vector_store = Chroma(
         collection_name=COLLECTION_NAME,
-        embedding_function=embeddings,
+        embedding_function=get_embeddings(),
         persist_directory=str(CHROMA_DB_DIR)
     )
 
-    # Stable IDs prevent duplicate chunks on repeated ingestion
-    ids = [
-        f"chunk_{i}"
-        for i in range(len(chunks))
-    ]
+    ids = [f"chunk_{i}" for i in range(len(chunks))]
 
     vector_store.add_documents(
         documents=chunks,
         ids=ids
     )
 
-    print(f"\nStored {len(chunks)} chunks in ChromaDB!")
-
+    print(f"Stored {len(chunks)} chunks in ChromaDB!")
     return vector_store
 
 
-# Load existing vector database
 def get_vector_store():
+    from Data_ingest import load_documents, split_documents
 
-    embeddings = get_embeddings()
+    database_file = CHROMA_DB_DIR / "chroma.sqlite3"
 
-    vector_store = Chroma(
+    if not database_file.exists():
+        print("ChromaDB not found. Creating database...")
+
+        documents = load_documents()
+        chunks = split_documents(documents)
+
+        return create_vector_store(chunks)
+
+    print("Existing ChromaDB found. Connecting...")
+
+    return Chroma(
         collection_name=COLLECTION_NAME,
-        embedding_function=embeddings,
+        embedding_function=get_embeddings(),
         persist_directory=str(CHROMA_DB_DIR)
     )
 
-    return vector_store
 
-
-# Test database integration
 if __name__ == "__main__":
-
     try:
         from Data_ingest import load_documents, split_documents
 
-        print("Starting ChromaDB integration...\n")
-
         documents = load_documents()
-
         chunks = split_documents(documents)
 
         vector_store = create_vector_store(chunks)
-
-        print("\nTesting similarity search...")
 
         results = vector_store.similarity_search(
             "What is mentioned in the student policy?",
             k=2
         )
 
-        print("\nRetrieved Documents:")
-
-        for i, doc in enumerate(results, start=1):
-
-            print(f"\nResult {i}:")
-            print(doc.page_content)
-            print("Metadata:", doc.metadata)
+        for result in results:
+            print(result.page_content)
 
         print("\nChromaDB integration successful!")
 
     except Exception as e:
-
-        print("\nChromaDB integration failed!")
+        print("ChromaDB integration failed!")
         print("Error:", e)
